@@ -144,7 +144,7 @@ function handleInstance(ws: WebSocket, payload: SignalingTokenPayload): void {
       const targetPeerId = (msg as Record<string, unknown>)['peerId'] as string | undefined;
       if (targetPeerId) {
         const peer = peers.get(targetPeerId);
-        if (peer?.relayMode) {
+        if (peer && peer.ws.readyState === WebSocket.OPEN) {
           send(peer.ws, { type: 'relay_frame', data: msg.data });
         }
       }
@@ -241,7 +241,7 @@ function handlePeer(ws: WebSocket, payload: SignalingTokenPayload): void {
     }
 
     if (msg.type === 'relay_frame') {
-      if (conn.relayMode && instance.ws.readyState === WebSocket.OPEN) {
+      if (instance.ws.readyState === WebSocket.OPEN) {
         send(instance.ws, { type: 'relay_frame', peerId, data: msg.data });
       }
       return;
