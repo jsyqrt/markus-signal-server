@@ -32,7 +32,8 @@ type ClientMessage =
   | { type: 'ice'; candidate: string }
   | { type: 'relay_request' }
   | { type: 'relay_frame'; data: string }
-  | { type: 'pong' };
+  | { type: 'pong' }
+  | { type: 'heartbeat' };
 
 // ── State ───────────────────────────────────────────────────────────────────
 
@@ -123,34 +124,28 @@ function handleInstance(ws: WebSocket, payload: SignalingTokenPayload): void {
     let msg: ClientMessage;
     try { msg = JSON.parse(String(raw)); } catch { return; }
 
-    if (msg.type === 'pong') {
+    if (msg.type === 'pong' || msg.type === 'heartbeat') {
       conn.lastPing = Date.now();
       return;
     }
 
     if (msg.type === 'answer' || msg.type === 'ice') {
-      // Forward to all peers targeting this instance
-      const peerIds = instancePeers.get(instanceId);
-      if (peerIds) {
-        for (const pid of peerIds) {
-          const peer = peers.get(pid);
-          if (peer) {
-            send(peer.ws, { type: msg.type, from: instanceId, ...(msg.type === 'answer' ? { sdp: msg.sdp } : { candidate: msg.candidate }) });
-          }
+      const targetPeerId = (msg as Record<string, unknown>)['peerId'] as string | undefined;
+      if (targetPeerId) {
+        const peer = peers.get(targetPeerId);
+        if (peer) {
+          send(peer.ws, { type: msg.type, peerId: instanceId, ...(msg.type === 'answer' ? { sdp: msg.sdp } : { candidate: msg.candidate, mid: (msg as Record<string, unknown>)['mid'] }) });
         }
       }
       return;
     }
 
     if (msg.type === 'relay_frame') {
-      // Forward relay frame to all relay-mode peers
-      const peerIds = instancePeers.get(instanceId);
-      if (peerIds) {
-        for (const pid of peerIds) {
-          const peer = peers.get(pid);
-          if (peer?.relayMode) {
-            send(peer.ws, { type: 'relay_frame', data: msg.data });
-          }
+      const targetPeerId = (msg as Record<string, unknown>)['peerId'] as string | undefined;
+      if (targetPeerId) {
+        const peer = peers.get(targetPeerId);
+        if (peer?.relayMode) {
+          send(peer.ws, { type: 'relay_frame', data: msg.data });
         }
       }
       return;
@@ -224,15 +219,15 @@ function handlePeer(ws: WebSocket, payload: SignalingTokenPayload): void {
   log('peer:connect', { peerId, targetInstanceId, userId });
 
   send(ws, { type: 'connected', peerId, instanceId: targetInstanceId });
+  send(instance.ws, { type: 'peer_request', peerId });
 
   ws.on('message', (raw) => {
     let msg: ClientMessage;
     try { msg = JSON.parse(String(raw)); } catch { return; }
 
     if (msg.type === 'offer' || msg.type === 'ice') {
-      // Forward to target instance
       if (instance.ws.readyState === WebSocket.OPEN) {
-        send(instance.ws, { type: msg.type, from: peerId, ...(msg.type === 'offer' ? { sdp: msg.sdp } : { candidate: msg.candidate }) });
+        send(instance.ws, { type: msg.type, peerId, ...(msg.type === 'offer' ? { sdp: msg.sdp } : { candidate: msg.candidate, mid: (msg as Record<string, unknown>)['mid'] }) });
       }
       return;
     }
@@ -247,7 +242,7 @@ function handlePeer(ws: WebSocket, payload: SignalingTokenPayload): void {
 
     if (msg.type === 'relay_frame') {
       if (conn.relayMode && instance.ws.readyState === WebSocket.OPEN) {
-        send(instance.ws, { type: 'relay_frame', from: peerId, data: msg.data });
+        send(instance.ws, { type: 'relay_frame', peerId, data: msg.data });
       }
       return;
     }
