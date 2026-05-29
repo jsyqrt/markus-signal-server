@@ -1,5 +1,7 @@
 # Markus Signal Server
 
+[![CI](https://github.com/jsyqrt/markus-signal-server/actions/workflows/ci.yml/badge.svg)](https://github.com/jsyqrt/markus-signal-server/actions/workflows/ci.yml)
+
 WebSocket signaling server for Markus Remote Access. Enables users to access their local Markus instance from any device (phone, tablet, remote PC) via WebRTC P2P connections.
 
 ## Architecture
@@ -214,3 +216,30 @@ server {
 curl https://signal.markus.global/health
 # {"status":"ok","instances":0,"peers":0,"uptime":123.45}
 ```
+
+## Testing
+
+Tests are written with [Vitest](https://vitest.dev/) and live in `src/__tests__/`.
+
+| File | What it tests |
+|------|---------------|
+| `auth.test.ts` | JWT token verification: valid tokens, expired tokens, wrong secret, missing payload fields, malformed tokens |
+| `server.test.ts` | HTTP health endpoint (`GET /health`), WebSocket connection lifecycle (auth rejection, instance registration, peer connection, ownership enforcement) |
+
+### Running tests
+
+```bash
+# Run all tests (once)
+pnpm test
+
+# Run tests in watch mode (development)
+pnpm test:watch
+
+# Run a specific test file
+pnpm vitest run src/__tests__/auth.test.ts
+
+# Run with coverage
+pnpm vitest run --coverage
+```
+
+The server tests start a real HTTP/WebSocket server on a dedicated port, test the full request pipeline end-to-end, and clean up on completion. Each test file runs in an isolated Vitest fork to guarantee no port conflicts.
